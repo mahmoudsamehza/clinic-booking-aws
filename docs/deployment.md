@@ -63,6 +63,8 @@ aws cloudformation describe-stacks --stack-name clinic-github-oidc --query "Stac
 
 If the account already has the GitHub OIDC provider, add `CreateOidcProvider=false`.
 
+Newer GitHub repos send a subject with IDs (`repo:owner@ownerId/repo@repoId:...`). For this repo add `GitHubRepoWithIds=mahmoudsamehza@203452145/clinic-booking-aws@1488163180`. If a deploy fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity", CloudTrail (event AssumeRoleWithWebIdentity) shows the exact subject GitHub sent.
+
 In GitHub: Settings, then Secrets and variables, then Actions, then **Variables** tab, add:
 
 - `AWS_DEPLOY_ROLE_ARN` = DeployRoleArn output

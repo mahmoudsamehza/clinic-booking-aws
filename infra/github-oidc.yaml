@@ -11,6 +11,13 @@ Parameters:
     Type: String
     Description: owner/repo, e.g. mahmoud/clinic-booking-aws
     AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  GitHubRepoWithIds:
+    Type: String
+    Default: ''
+    Description: >
+      Newer GitHub OIDC tokens name the repo with immutable IDs, e.g.
+      owner@123456/repo@7891011 (shown in CloudTrail if a login is refused).
+      Leave empty if your tokens use the plain owner/repo form.
   AppStackName:
     Type: String
     Default: clinic-booking
@@ -22,6 +29,7 @@ Parameters:
 
 Conditions:
   MakeProvider: !Equals [!Ref CreateOidcProvider, 'true']
+  HasRepoIds: !Not [!Equals [!Ref GitHubRepoWithIds, '']]
 
 Resources:
   GitHubOidcProvider:
@@ -129,6 +137,8 @@ Resources:
                 token.actions.githubusercontent.com:sub:
                   - !Sub repo:${GitHubRepo}:ref:refs/heads/main
                   - !Sub repo:${GitHubRepo}:environment:production
+                  - !If [HasRepoIds, !Sub 'repo:${GitHubRepoWithIds}:ref:refs/heads/main', !Ref AWS::NoValue]
+                  - !If [HasRepoIds, !Sub 'repo:${GitHubRepoWithIds}:environment:production', !Ref AWS::NoValue]
       Policies:
         - PolicyName: deploy
           PolicyDocument:
