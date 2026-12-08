@@ -10,20 +10,22 @@ import { patientRoutes, patientDashboard } from './routes/patient';
 import { doctorRoutes, doctorDashboard } from './routes/doctor';
 import { adminRoutes, adminDashboard } from './routes/admin';
 import { render } from './routes/render';
+import { PageHead } from './views/layout';
 import { listNotifications, markNotificationsRead } from './db/repo';
 import { formatLocal } from './lib/time';
 import { metric, log } from './lib/metrics';
-
-const EXTRA_CSS = `
-.trunc{max-width:10rem}
-.btn-check:disabled+.btn{opacity:.45}
-`;
+import { THEME_CSS } from './views/theme';
 
 let css: string | undefined;
 function appCss() {
   if (!css) {
     const dir = process.env.STATIC_DIR ?? join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'static');
-    css = readFileSync(join(dir, 'bootstrap.min.css'), 'utf8') + EXTRA_CSS;
+    const fontDir = process.env.FONT_DIR ?? dir;
+    const font = (weight: number) => {
+      const b64 = readFileSync(join(fontDir, `atkinson-hyperlegible-latin-${weight}-normal.woff2`)).toString('base64');
+      return `@font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${b64}) format("woff2")}`;
+    };
+    css = font(400) + font(700) + readFileSync(join(dir, 'bootstrap.min.css'), 'utf8') + THEME_CSS;
   }
   return css;
 }
@@ -57,14 +59,14 @@ export function createApp() {
     await markNotificationsRead(u.sub, notes.filter((n) => !n.read).map((n) => n.id));
     return render(c, 'Notifications', (
       <>
-        <h1 class="h3">Notifications</h1>
-        <ul class="list-group">
-          {notes.length ? notes.map((n) => (
-            <li class={`list-group-item ${n.read ? '' : 'list-group-item-primary'}`}>
-              <div class="small text-muted">{formatLocal(n.createdAt)}</div>{n.message}
-            </li>
-          )) : <li class="list-group-item text-muted">No notifications.</li>}
-        </ul>
+        <PageHead title="Notifications" sub="Updates about your appointments and account." />
+        {notes.length ? (
+          <ul class="rows panel">
+            {notes.map((n) => (
+              <li><span>{n.read ? n.message : <b>{n.message}</b>}</span><span class="muted small">{formatLocal(n.createdAt)}</span></li>
+            ))}
+          </ul>
+        ) : <p class="empty">Nothing here yet. You will see booking updates and reminders here.</p>}
       </>
     ));
   });

@@ -5,11 +5,11 @@ import { Layout } from '../views/layout';
 import { takeFlash, type AppEnv } from '../middleware/security';
 import { listNotifications } from '../db/repo';
 
-export async function render(c: Context<AppEnv>, title: string, body: Child, status: 200 | 400 | 404 | 409 = 200) {
+export async function render(c: Context<AppEnv>, title: string, body: Child, status: 200 | 400 | 404 | 409 = 200, opts: { bare?: boolean } = {}) {
   const user = c.get('user');
   const unread = user ? (await listNotifications(user.sub, 20)).filter((n) => !n.read).length : 0;
   return c.html(
-    '<!doctype html>' + (<Layout title={title} user={user} flash={takeFlash(c)} unread={unread}>{body}</Layout>),
+    '<!doctype html>' + (<Layout title={title} user={user} path={c.req.path} flash={takeFlash(c)} unread={unread} bare={opts.bare}>{body}</Layout>),
     status,
   );
 }

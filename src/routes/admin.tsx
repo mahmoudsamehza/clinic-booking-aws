@@ -8,7 +8,7 @@ import { notify } from '../lib/notify';
 import { requirePermission, flash, type AppEnv } from '../middleware/security';
 import { ROLES, type Role } from '../auth/rbac';
 import { formatLocal } from '../lib/time';
-import { Field } from '../views/layout';
+import { Field, PageHead, initials } from '../views/layout';
 import { render, form } from './render';
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -22,16 +22,28 @@ export async function adminDashboard(c: any) {
   const denied = events.filter((e) => e.action === 'access.denied').length;
   const failed = events.filter((e) => e.action === 'auth.login_failed').length;
   const openDeletes = (await listDataSubjectRequests()).filter((r) => r.kind === 'delete' && r.status === 'open').length;
+  const stats: [string, number, string?][] = [
+    ['Patients', p.length], ['Doctors', d.length], ['Admins', a.length],
+    ['Failed logins today', failed], ['Access denied today', denied],
+    ['Deletion requests waiting', openDeletes, '/admin/privacy'],
+  ];
   return render(c, 'Overview', (
     <>
-      <h1 class="h3">Clinic overview</h1>
-      <div class="row g-3 mb-4">
-        {[['Patients', p.length], ['Doctors', d.length], ['Admins', a.length], ['Audit events today', events.length], ['Failed logins today', failed], ['Access denied today', denied]].map(([k, v]) => (
-          <div class="col-6 col-md-4 col-lg-2"><div class="card text-center"><div class="card-body"><div class="h4 m-0">{v}</div><div class="small text-muted">{k}</div></div></div></div>
-        ))}
+      <PageHead title="Clinic overview" sub="Accounts, security events and privacy requests. Medical records are not visible to admins.">
+        <a class="btn btn-primary" href="/admin/users">Manage users</a>
+      </PageHead>
+      <div class="stats">
+        {stats.map(([k, v, href]) => {
+          const inner = <><b>{v}</b><span>{k}</span></>;
+          const cls = `stat ${href && v ? 'is-alert' : ''}`;
+          return href ? <a class={`${cls} text-decoration-reset`} href={href}>{inner}</a> : <div class={cls}>{inner}</div>;
+        })}
       </div>
       {openDeletes ? <div class="alert alert-warning"><a href="/admin/privacy">{openDeletes} account deletion request{openDeletes > 1 ? 's' : ''} waiting</a></div> : null}
-      <p>Admins manage accounts and monitoring. Medical records are not visible to admins.</p>
+      <section class="panel">
+        <h2>Today's activity</h2>
+        <p class="mb-0 muted">{events.length} audit event{events.length === 1 ? '' : 's'} so far today. <a href="/admin/audit">Open the audit log</a>.</p>
+      </section>
     </>
   ));
 }
@@ -41,17 +53,18 @@ adminRoutes.get('/admin/users', requirePermission('users.manage'), async (c) => 
   const me = c.get('user')!.sub;
   return render(c, 'Users', (
     <>
-      <h1 class="h3">Users</h1>
+      <PageHead title="Users" sub="Change roles, disable or delete accounts, and add staff." />
       <div class="row g-4">
         <div class="col-lg-8">
           {ROLES.map((role, i) => (
             <>
-              <h2 class="h5 text-capitalize mt-3">{role}s ({groups[i].length})</h2>
+              <section class="panel mb-3">
+              <h2 class="text-capitalize">{role}s ({groups[i].length})</h2>
               <table class="table table-sm align-middle">
                 <tbody>
                   {groups[i].map((u) => (
                     <tr class={u.disabled ? 'text-muted' : ''}>
-                      <td>{u.name}<div class="small text-muted">{u.email}{u.specialty ? `, ${u.specialty}` : ''}</div></td>
+                      <td><div class="d-flex align-items-center gap-2"><span class="avatar">{initials(u.name)}</span><span>{u.name}<span class="d-block small muted">{u.email}{u.specialty ? `, ${u.specialty}` : ''}</span></span></div></td>
                       <td>{u.disabled ? <span class="badge bg-secondary">disabled</span> : null}</td>
                       <td>{u.sub === me ? <span class="small text-muted">you</span> : (
                         <div class="d-flex gap-1">
@@ -69,12 +82,14 @@ adminRoutes.get('/admin/users', requirePermission('users.manage'), async (c) => 
                   ))}
                 </tbody>
               </table>
+              {groups[i].length ? null : <p class="muted mb-0">None.</p>}
+              </section>
             </>
           ))}
         </div>
         <div class="col-lg-4">
-          <form method="post" action="/admin/users" class="card card-body">
-            <h2 class="h6">Add staff account</h2>
+          <form method="post" action="/admin/users" class="panel">
+            <h2>Add a staff account</h2>
             <Field label="Name" name="name" required maxlength={80} />
             <Field label="Email" name="email" type="email" required />
             <Field label="Initial password" name="password" type="password" required autocomplete="new-password" />
@@ -146,15 +161,15 @@ adminRoutes.get('/admin/audit', requirePermission('audit.view'), async (c) => {
   const rows = await auditForDay(day);
   return render(c, 'Audit log', (
     <>
-      <h1 class="h3">Audit log</h1>
+      <PageHead title="Audit log" sub="Security-relevant events, kept for one year." />
       <form method="get" class="d-flex gap-2 mb-3 col-md-4">
         <input class="form-control" type="date" name="day" value={day} /><button class="btn btn-secondary">Show</button>
       </form>
-      <table class="table table-sm small">
+      <div class="panel"><table class="table table-sm small">
         <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
         <tbody>{rows.map((r) => <tr><td>{formatLocal(r.at)}</td><td class="text-truncate trunc">{r.actor}</td><td>{r.action}</td><td class="text-truncate trunc">{r.target ?? ''}</td><td>{r.detail ?? ''}</td></tr>)}</tbody>
-      </table>
-      <p class="small text-muted">UTC day. Entries expire automatically after the retention period (DynamoDB TTL).</p>
+      </table>{rows.length ? null : <p class="muted mb-0">No events on this day.</p>}</div>
+      <p class="small muted mt-2">UTC day. Entries expire automatically after the retention period (DynamoDB TTL).</p>
     </>
   ));
 });
@@ -162,7 +177,7 @@ adminRoutes.get('/admin/audit', requirePermission('audit.view'), async (c) => {
 adminRoutes.get('/admin/monitoring', requirePermission('monitoring.test'), (c) =>
   render(c, 'Monitoring', (
     <>
-      <h1 class="h3">Monitoring and alert tests</h1>
+      <PageHead title="Monitoring" sub="Trigger real alarms to collect evidence for the report." />
       <p>Metrics and alarms live in CloudWatch (dashboard <code>ClinicBooking</code>). Use these to produce evidence for the report:</p>
       <ul>
         <li><b>ServerErrors alarm</b>: press the button 5 times within 5 minutes. Each press raises a real unhandled error in the app.</li>
@@ -189,10 +204,10 @@ adminRoutes.get('/admin/privacy', requirePermission('users.manage'), async (c) =
   for (const r of reqs) if (!people.has(r.sub)) people.set(r.sub, await getProfile(r.sub));
   return render(c, 'Privacy requests', (
     <>
-      <h1 class="h3">Privacy requests</h1>
-      <p class="text-muted small">Data export requests are fulfilled instantly by the patient's own download. Deletion requests wait here for an admin.</p>
+      <PageHead title="Privacy requests" sub="Patients' data export and account deletion requests." />
+      <p class="muted small">Data export requests are fulfilled instantly by the patient's own download. Deletion requests wait here for an admin.</p>
       {reqs.length ? (
-        <table class="table table-sm align-middle">
+        <div class="panel"><table class="table table-sm align-middle">
           <thead><tr><th>Date</th><th>User</th><th>Type</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {reqs.map((r) => {
@@ -202,14 +217,14 @@ adminRoutes.get('/admin/privacy', requirePermission('users.manage'), async (c) =
                   <td>{formatLocal(r.at)}</td>
                   <td>{p ? <>{p.name}<div class="small text-muted">{p.email} ({p.role})</div></> : <span class="text-muted">account erased</span>}</td>
                   <td>{r.kind === 'delete' ? 'Delete account' : 'Data export'}</td>
-                  <td><span class={`badge bg-${r.status === 'open' ? 'warning' : 'success'}`}>{r.status}</span>{r.completedAt ? <div class="small text-muted">{formatLocal(r.completedAt)}</div> : null}</td>
+                  <td><span class={`status status-${r.status === 'open' ? 'pending' : 'confirmed'}`}>{r.status}</span>{r.completedAt ? <div class="small text-muted">{formatLocal(r.completedAt)}</div> : null}</td>
                   <td>{r.status === 'open' && r.kind === 'delete' && p ? <a class="btn btn-sm btn-danger" href={`/admin/users/${r.sub}/delete`}>Review and delete</a> : null}</td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
-      ) : <p class="text-muted">No requests.</p>}
+        </table></div>
+      ) : <p class="empty">No privacy requests.</p>}
     </>
   ));
 });
@@ -230,9 +245,8 @@ adminRoutes.get('/admin/users/:id/delete', requirePermission('users.manage'), as
   if ('error' in d) { flash(c, 'danger', d.error!); return c.redirect('/admin/users'); }
   const t = d.target!;
   return render(c, 'Delete account', (
-    <div class="col-lg-7">
-      <h1 class="h3">Delete {t.name}?</h1>
-      <p>{t.email} ({t.role})</p>
+    <div class="narrow">
+      <PageHead title={`Delete ${t.name}?`} sub={`${t.email} (${t.role})`} />
       <div class="alert alert-danger">This permanently deletes the account and cannot be undone.</div>
       <ul>
         <li>The login is removed from Cognito.</li>

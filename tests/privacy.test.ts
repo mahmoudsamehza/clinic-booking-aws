@@ -98,5 +98,5 @@ test('Cognito-style ids (not RFC 4122) work on every id route', async () => {
   assert.equal(z.uuid().safeParse(karim.sub).success, false); // local ids mimic Cognito
   assert.equal((await get(`/admin/users/${karim.sub}/delete`, admin.cookie)).status, 200);
   const pat = await login('patient3@clinic.example');
-  assert.match(await (await get(`/book?doctor=${karim.sub}`, pat.cookie)).text(), /Dr\. Karim Adel,/);
+  assert.match(await (await get(`/book?doctor=${karim.sub}`, pat.cookie)).text(), /Book with Dr\. Karim Adel|Dr\. Karim Adel has no free times/);
 });

@@ -1,36 +1,35 @@
 import type { Child } from 'hono/jsx';
 import type { SessionUser } from '../middleware/security';
+import { config } from '../config';
 
 export interface PageProps {
   title: string;
   user: SessionUser | null;
+  path?: string;
   flash?: { type: string; message: string } | null;
   unread?: number;
+  bare?: boolean; // auth pages: no page container chrome
   children?: Child;
 }
 
-function NavLinks({ user, unread }: { user: SessionUser; unread?: number }) {
-  const links: [string, string][] =
-    user.role === 'patient'
-      ? [['/', 'Dashboard'], ['/book', 'Book'], ['/records', 'My records'], ['/privacy', 'Privacy']]
-      : user.role === 'doctor'
-        ? [['/', 'Schedule'], ['/availability', 'Availability'], ['/patients', 'Patients']]
-        : [['/', 'Overview'], ['/admin/users', 'Users'], ['/admin/privacy', 'Privacy requests'], ['/admin/audit', 'Audit log'], ['/admin/monitoring', 'Monitoring']];
+const NAV: Record<string, [string, string][]> = {
+  patient: [['/', 'My appointments'], ['/book', 'Book'], ['/records', 'Records'], ['/privacy', 'Privacy']],
+  doctor: [['/', 'Schedule'], ['/availability', 'Hours'], ['/patients', 'Patients']],
+  admin: [['/', 'Overview'], ['/admin/users', 'Users'], ['/admin/privacy', 'Privacy requests'], ['/admin/audit', 'Audit log'], ['/admin/monitoring', 'Monitoring']],
+};
+
+function Mark() {
+  // a simple cross-in-square mark, drawn inline (no image request)
   return (
-    <>
-      {links.map(([href, label]) => (
-        <li class="nav-item"><a class="nav-link" href={href}>{label}</a></li>
-      ))}
-      <li class="nav-item">
-        <a class="nav-link" href="/notifications">
-          Notifications{unread ? <span class="badge bg-danger ms-1">{unread}</span> : null}
-        </a>
-      </li>
-    </>
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5z" fill="#fff" /></svg>
+    </span>
   );
 }
 
-export function Layout({ title, user, flash, unread, children }: PageProps) {
+export function Layout({ title, user, path = '/', flash, unread, bare, children }: PageProps) {
+  const links = user ? NAV[user.role] : [];
+  const current = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
   return (
     <html lang="en">
       <head>
@@ -40,42 +39,85 @@ export function Layout({ title, user, flash, unread, children }: PageProps) {
         <link rel="stylesheet" href="/static/app.css" />
       </head>
       <body>
-        <nav class="navbar navbar-expand navbar-dark bg-primary mb-4">
-          <div class="container">
-            <a class="navbar-brand" href="/">Clinic Booking</a>
+        <header class="site-header">
+          <div class="container d-flex flex-wrap align-items-center gap-3 py-3">
+            <a class="brand me-3" href="/"><Mark />Clinic Booking</a>
             {user ? (
               <>
-                <ul class="navbar-nav me-auto flex-wrap"><NavLinks user={user} unread={unread} /></ul>
-                <span class="navbar-text me-3 small">{user.profile.name} ({user.role})</span>
+                <nav class="site-nav me-auto" aria-label="Main">
+                  {links.map(([href, label]) => <a href={href} aria-current={current(href) ? 'page' : undefined}>{label}</a>)}
+                  <a href="/notifications" aria-current={current('/notifications') ? 'page' : undefined}>
+                    Notifications{unread ? <span class="count">{unread}</span> : null}
+                  </a>
+                </nav>
+                <span class="who"><b>{user.profile.name}</b> ({user.role})</span>
                 <form method="post" action="/logout" class="d-inline">
-                  <button class="btn btn-sm btn-light" type="submit">Log out</button>
+                  <button class="btn btn-sm btn-ghost" type="submit">Log out</button>
                 </form>
               </>
             ) : (
-              <ul class="navbar-nav ms-auto">
-                <li class="nav-item"><a class="nav-link" href="/login">Log in</a></li>
-                <li class="nav-item"><a class="nav-link" href="/register">Register</a></li>
-              </ul>
+              <nav class="site-nav ms-auto" aria-label="Account">
+                <a href="/login" aria-current={current('/login') ? 'page' : undefined}>Log in</a>
+                <a href="/register" aria-current={current('/register') ? 'page' : undefined}>Create account</a>
+              </nav>
             )}
           </div>
-        </nav>
+        </header>
+        <div class="demo-strip">Student project demo. Use made-up data only, never real patient information.</div>
         <main class="container">
-          <div class="alert alert-warning py-1 small">Student project demo. Synthetic data only, do not enter real patient information.</div>
-          {flash ? <div class={`alert alert-${flash.type}`} role="alert">{flash.message}</div> : null}
-          {children}
+          {flash ? <div class={`alert alert-${flash.type} mt-4 mb-0`} role="alert">{flash.message}</div> : null}
+          {bare ? children : <div class="pb-4">{children}</div>}
         </main>
-        <footer class="container text-muted small py-4">SET 472 Cloud Computing team project, hosted on AWS Lambda + DynamoDB.</footer>
+        <footer class="site-foot container">SET 472 Cloud Computing team project, running on AWS Lambda, DynamoDB and Cognito in {config.region}.</footer>
       </body>
     </html>
   );
 }
 
-export function StatusBadge({ status }: { status: string }) {
-  const color = { pending: 'warning', confirmed: 'success', cancelled: 'secondary', completed: 'info' }[status] ?? 'light';
-  return <span class={`badge bg-${color}`}>{status}</span>;
+export function PageHead({ title, sub, children }: { title: string; sub?: string; children?: Child }) {
+  return (
+    <div class="page-head">
+      <div><h1 class="h3">{title}</h1>{sub ? <p>{sub}</p> : null}</div>
+      {children ? <div class="d-flex gap-2">{children}</div> : null}
+    </div>
+  );
 }
 
-export function Field(props: { label: string; name: string; type?: string; value?: string; required?: boolean; autocomplete?: string; maxlength?: number; min?: string; max?: string }) {
+export function StatusBadge({ status }: { status: string }) {
+  return <span class={`status status-${status}`}>{status}</span>;
+}
+
+export function initials(name: string) {
+  return name.replace(/^Dr\.?\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+}
+
+const tz = () => config.clinicTimeZone;
+export function dateParts(iso: string) {
+  const d = new Date(iso);
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: tz(), ...o }).format(d);
+  return { day: f({ day: 'numeric' }), month: f({ month: 'short' }), weekday: f({ weekday: 'long' }), time: f({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) };
+}
+
+/** Appointment shown as a clinic ticket: big day number on the left. */
+export function Ticket({ start, end, title, who, status, past, children }: { start: string; end?: string; title: string; who?: Child; status: string; past?: boolean; children?: Child }) {
+  const p = dateParts(start);
+  const endTime = end ? dateParts(end).time : '';
+  const cls = `ticket ${past || status === 'cancelled' || status === 'completed' ? 'is-past' : status === 'pending' ? 'is-pending' : ''}`;
+  return (
+    <article class={cls}>
+      <div class="ticket-date"><span class="ticket-day">{p.day}</span><span class="ticket-month">{p.month}</span></div>
+      <div class="ticket-body">
+        <div class="ticket-time">{p.weekday}, {p.time}{endTime ? `–${endTime}` : ''}</div>
+        <div>{title}</div>
+        {who ? <div class="ticket-who">{who}</div> : null}
+        <div class="mt-2"><StatusBadge status={status} /></div>
+      </div>
+      {children ? <div class="ticket-actions">{children}</div> : <div />}
+    </article>
+  );
+}
+
+export function Field(props: { label: string; name: string; type?: string; value?: string; required?: boolean; autocomplete?: string; maxlength?: number; min?: string; max?: string; placeholder?: string }) {
   const { label, name, type = 'text', ...rest } = props;
   return (
     <div class="mb-3">

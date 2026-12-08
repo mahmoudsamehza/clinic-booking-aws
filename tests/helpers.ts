@@ -3,6 +3,7 @@ process.env.NODE_ENV = 'test';
 process.env.AUTH_MODE = 'local';
 process.env.SECURE_COOKIES = '0';
 process.env.STATIC_DIR = 'node_modules/bootstrap/dist/css';
+process.env.FONT_DIR = 'node_modules/@fontsource/atkinson-hyperlegible/files';
 process.env.TABLE_NAME = `clinic-test-${process.pid}`;
 
 const { startLocalDb, createTable } = await import('../scripts/local-db');

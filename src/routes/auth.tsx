@@ -6,7 +6,7 @@ import { config } from '../config';
 import { setSession, clearSession, flash, type AppEnv } from '../middleware/security';
 import { metric } from '../lib/metrics';
 import { subscribeEmail } from '../lib/notify';
-import { Field } from '../views/layout';
+import { Field, PageHead } from '../views/layout';
 import { render, form } from './render';
 
 export const authRoutes = new Hono<AppEnv>();
@@ -14,25 +14,46 @@ export const authRoutes = new Hono<AppEnv>();
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const password = z.string().min(10).max(128);
 
-function LoginForm({ email = '' }: { email?: string }) {
+function AuthSide() {
   return (
-    <div class="row justify-content-center"><div class="col-md-5">
-      <h1 class="h3 mb-3">Log in</h1>
-      <form method="post" action="/login" class="card card-body">
-        <Field label="Email" name="email" type="email" value={email} required autocomplete="username" />
-        <Field label="Password" name="password" type="password" required autocomplete="current-password" />
-        <button class="btn btn-primary" type="submit">Log in</button>
-      </form>
-      <p class="mt-3">New patient? <a href="/register">Create an account</a></p>
-    </div></div>
+    <aside class="auth-side">
+      <div>
+        <h1>See a doctor without the phone queue.</h1>
+        <p class="mt-3">Pick a doctor, choose a free time, and get a confirmation and a reminder the day before.</p>
+      </div>
+      <ul>
+        <li>Live free slots, no double bookings</li>
+        <li>Your records, visible only to you and your doctors</li>
+        <li>Download or delete your data any time</li>
+      </ul>
+    </aside>
   );
 }
 
-authRoutes.get('/login', (c) => (c.get('user') ? c.redirect('/') : render(c, 'Log in', <LoginForm />)));
+function LoginForm({ email = '', error }: { email?: string; error?: string }) {
+  return (
+    <div class="auth">
+      <AuthSide />
+      <div class="auth-form">
+        <h2 class="h3 mb-1">Log in</h2>
+        <p class="muted mb-4">Patients, doctors and clinic staff all log in here.</p>
+        {error ? <div class="alert alert-danger">{error}</div> : null}
+        <form method="post" action="/login">
+          <Field label="Email" name="email" type="email" value={email} required autocomplete="username" />
+          <Field label="Password" name="password" type="password" required autocomplete="current-password" />
+          <button class="btn btn-primary w-100 mt-2" type="submit">Log in</button>
+        </form>
+        <p class="mt-4 mb-0">New patient? <a href="/register">Create an account</a></p>
+      </div>
+    </div>
+  );
+}
+
+authRoutes.get('/login', (c) => (c.get('user') ? c.redirect('/') : render(c, 'Log in', <LoginForm />, 200, { bare: true })));
 
 authRoutes.post('/login', async (c) => {
   const f = await form(c, z.object({ email, password: z.string().min(1).max(128) }));
-  if (!f.ok) return render(c, 'Log in', <><div class="alert alert-danger">Enter email and password.</div><LoginForm /></>, 400);
+  if (!f.ok) return render(c, 'Log in', <LoginForm error="Enter your email and password." />, 400, { bare: true });
   try {
     const r = await auth().signIn(f.data.email, f.data.password);
     setSession(c, r.token, r.expiresIn);
@@ -42,7 +63,7 @@ authRoutes.post('/login', async (c) => {
     if (!(err instanceof AuthError)) throw err;
     metric('LoginFailures');
     await audit('anonymous', 'auth.login_failed', undefined, err.code);
-    return render(c, 'Log in', <><div class="alert alert-danger">{err.message}</div><LoginForm email={f.data.email} /></>, 400);
+    return render(c, 'Log in', <LoginForm email={f.data.email} error={err.message} />, 400, { bare: true });
   }
 });
 
@@ -65,37 +86,42 @@ const registerSchema = z.object({
 
 function RegisterForm({ error }: { error?: string }) {
   return (
-    <div class="row justify-content-center"><div class="col-md-6">
-      <h1 class="h3 mb-3">Create a patient account</h1>
-      {error ? <div class="alert alert-danger">{error}</div> : null}
-      <form method="post" action="/register" class="card card-body">
-        <Field label="Full name" name="name" required maxlength={80} autocomplete="name" />
-        <Field label="Email" name="email" type="email" required autocomplete="email" />
-        <Field label="Phone (optional)" name="phone" autocomplete="tel" maxlength={20} />
-        <Field label="Password (10+ chars, upper, lower, number, symbol)" name="password" type="password" required autocomplete="new-password" />
-        <Field label="Confirm password" name="confirm" type="password" required autocomplete="new-password" />
-        <div class="form-check mb-2">
-          <input class="form-check-input" type="checkbox" id="consent" name="consent" value="yes" required />
-          <label class="form-check-label" for="consent">
-            I agree that the clinic processes my health data to manage my appointments, as described in the <a href="/privacy-notice">privacy notice</a>.
-            <span class="d-block" lang="ar" dir="rtl">أوافق على معالجة بياناتي الصحية لإدارة مواعيدي وفقاً لإشعار الخصوصية.</span>
-          </label>
-        </div>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" id="emailOptIn" name="emailOptIn" value="yes" />
-          <label class="form-check-label" for="emailOptIn">Email me booking updates and reminders (you will get a confirmation email from AWS first)</label>
-        </div>
-        <button class="btn btn-primary" type="submit">Register</button>
-      </form>
-    </div></div>
+    <div class="auth">
+      <AuthSide />
+      <div class="auth-form">
+        <h2 class="h3 mb-1">Create a patient account</h2>
+        <p class="muted mb-4">Takes a minute. Doctors and staff get accounts from the clinic.</p>
+        {error ? <div class="alert alert-danger">{error}</div> : null}
+        <form method="post" action="/register">
+          <Field label="Full name" name="name" required maxlength={80} autocomplete="name" />
+          <Field label="Email" name="email" type="email" required autocomplete="email" />
+          <Field label="Phone (optional)" name="phone" autocomplete="tel" maxlength={20} />
+          <Field label="Password" name="password" type="password" required autocomplete="new-password" placeholder="10+ characters, upper, lower, number, symbol" />
+          <Field label="Confirm password" name="confirm" type="password" required autocomplete="new-password" />
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="consent" name="consent" value="yes" required />
+            <label class="form-check-label" for="consent">
+              I agree that the clinic processes my health data to manage my appointments, as described in the <a href="/privacy-notice">privacy notice</a>.
+              <span class="d-block mt-1" lang="ar" dir="rtl">أوافق على معالجة بياناتي الصحية لإدارة مواعيدي وفقاً لإشعار الخصوصية.</span>
+            </label>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="emailOptIn" name="emailOptIn" value="yes" />
+            <label class="form-check-label" for="emailOptIn">Email me booking updates and reminders (AWS sends a confirmation email first)</label>
+          </div>
+          <button class="btn btn-primary w-100" type="submit">Create account</button>
+        </form>
+        <p class="mt-4 mb-0">Already registered? <a href="/login">Log in</a></p>
+      </div>
+    </div>
   );
 }
 
-authRoutes.get('/register', (c) => render(c, 'Register', <RegisterForm />));
+authRoutes.get('/register', (c) => render(c, 'Register', <RegisterForm />, 200, { bare: true }));
 
 authRoutes.post('/register', async (c) => {
   const f = await form(c, registerSchema);
-  if (!f.ok) return render(c, 'Register', <RegisterForm error={f.error} />, 400);
+  if (!f.ok) return render(c, 'Register', <RegisterForm error={f.error} />, 400, { bare: true });
   const d = f.data;
   try {
     const sub = await auth().signUp(d.email, d.password, d.name);
@@ -109,14 +135,14 @@ authRoutes.post('/register', async (c) => {
     flash(c, 'success', 'Account created. Please log in.');
     return c.redirect('/login');
   } catch (err) {
-    if (err instanceof AuthError) return render(c, 'Register', <RegisterForm error={err.message} />, 400);
+    if (err instanceof AuthError) return render(c, 'Register', <RegisterForm error={err.message} />, 400, { bare: true });
     throw err;
   }
 });
 
 authRoutes.get('/privacy-notice', (c) =>
   render(c, 'Privacy notice', (
-    <article class="col-lg-8">
+    <article class="panel mt-4 narrow">
       <h1 class="h3">Privacy notice</h1>
       <p>This is a university demo system. It must only contain synthetic (made-up) data.</p>
       <ul>

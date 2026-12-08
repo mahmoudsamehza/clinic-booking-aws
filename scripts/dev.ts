@@ -5,6 +5,7 @@ process.env.AUTH_MODE = 'local';
 process.env.SECURE_COOKIES = '0';
 process.env.TABLE_NAME = 'clinic-local';
 process.env.STATIC_DIR = 'node_modules/bootstrap/dist/css';
+process.env.FONT_DIR = 'node_modules/@fontsource/atkinson-hyperlegible/files';
 
 const { startLocalDb, createTable } = await import('./local-db');
 await startLocalDb(8000);

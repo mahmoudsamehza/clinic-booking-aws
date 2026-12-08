@@ -6,10 +6,11 @@ import {
 } from '../db/repo';
 import { requirePermission, forbidden, flash, type AppEnv } from '../middleware/security';
 import { slotsForDay, validateSlot, MAX_DAYS_AHEAD } from '../lib/booking';
-import { localParts, formatLocal } from '../lib/time';
+import { getAvailability } from '../db/repo';
+import { localParts, formatLocal, localToUtc } from '../lib/time';
 import { metric } from '../lib/metrics';
 import { notify } from '../lib/notify';
-import { StatusBadge } from '../views/layout';
+import { PageHead, Ticket, StatusBadge, initials, dateParts } from '../views/layout';
 import { render, form } from './render';
 
 export const patientRoutes = new Hono<AppEnv>();
@@ -24,49 +25,48 @@ export async function patientDashboard(c: any) {
   const upcoming = appts.filter((a) => a.start >= nowIso && (a.status === 'pending' || a.status === 'confirmed'))
     .sort((a, b) => a.start.localeCompare(b.start));
   const past = appts.filter((a) => !upcoming.includes(a));
-  return render(c, 'Dashboard', (
+  const [next, ...later] = upcoming;
+  return render(c, 'My appointments', (
     <>
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h1 class="h3 m-0">Hello, {u.profile.name}</h1>
+      <PageHead title={`Hello, ${u.profile.name.split(' ')[0]}`} sub={next ? 'Here is your next visit.' : 'You have no upcoming visits.'}>
         <a class="btn btn-primary" href="/book">Book an appointment</a>
-      </div>
+      </PageHead>
       <div class="row g-4">
         <div class="col-lg-8">
-          <h2 class="h5">Upcoming appointments</h2>
-          <ApptList appts={upcoming} cancellable />
-          <h2 class="h5 mt-4">History</h2>
-          <ApptList appts={past} />
+          {next ? <ApptTicket a={next} /> : <p class="empty">No upcoming appointments. <a href="/book">Book one</a> in under a minute.</p>}
+          {later.length ? <><h2 class="h5 mt-4 mb-3">Also coming up</h2>{later.map((a) => <ApptTicket a={a} />)}</> : null}
+          {past.length ? (
+            <section class="panel mt-4">
+              <h2>History</h2>
+              <ul class="rows">
+                {past.map((a) => (
+                  <li><span><b>{formatLocal(a.start)}</b> with {a.doctorName}<span class="muted d-block small">{a.reason}</span></span><StatusBadge status={a.status} /></li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
         <div class="col-lg-4">
-          <h2 class="h5">Latest notifications</h2>
-          <ul class="list-group">
-            {notes.length ? notes.map((n) => <li class={`list-group-item small ${n.read ? '' : 'fw-bold'}`}>{n.message}</li>)
-              : <li class="list-group-item text-muted">Nothing yet.</li>}
-          </ul>
+          <section class="panel">
+            <h2>Latest updates</h2>
+            {notes.length ? (
+              <ul class="rows">{notes.map((n) => <li class="small">{n.read ? n.message : <b>{n.message}</b>}</li>)}</ul>
+            ) : <p class="muted mb-0">Booking updates and reminders show up here.</p>}
+            <a class="d-inline-block mt-2 small" href="/notifications">All notifications</a>
+          </section>
         </div>
       </div>
     </>
   ));
 }
 
-function ApptList({ appts, cancellable }: { appts: Awaited<ReturnType<typeof patientAppointments>>; cancellable?: boolean }) {
-  if (!appts.length) return <p class="text-muted">None.</p>;
+function ApptTicket({ a }: { a: Awaited<ReturnType<typeof patientAppointments>>[number] }) {
   return (
-    <table class="table table-sm align-middle">
-      <thead><tr><th>When</th><th>Doctor</th><th>Reason</th><th>Status</th><th></th></tr></thead>
-      <tbody>
-        {appts.map((a) => (
-          <tr>
-            <td>{formatLocal(a.start)}</td><td>{a.doctorName}</td><td>{a.reason}</td><td><StatusBadge status={a.status} /></td>
-            <td>{cancellable ? (
-              <form method="post" action={`/appointments/${a.id}/cancel`}>
-                <button class="btn btn-sm btn-outline-danger" type="submit">Cancel</button>
-              </form>
-            ) : null}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Ticket start={a.start} end={a.end} title={a.doctorName} who={a.reason} status={a.status}>
+      <form method="post" action={`/appointments/${a.id}/cancel`}>
+        <button class="btn btn-sm btn-outline-danger" type="submit">Cancel</button>
+      </form>
+    </Ticket>
   );
 }
 
@@ -79,46 +79,73 @@ patientRoutes.get('/book', requirePermission('appointments.book'), async (c) => 
   const date = q.success && q.data.date && q.data.date >= today && q.data.date <= maxDate ? q.data.date : today;
   const slots = doctorId ? await slotsForDay(doctorId, date) : [];
   const doctor = doctors.find((d) => d.sub === doctorId);
+  // next 14 clinic days for the day strip
+  const days = Array.from({ length: 14 }, (_, i) => localParts(new Date(Date.now() + i * 86400000)).date);
+  const workDays = new Set(doctorId ? (await getAvailability(doctorId)).map((a) => a.weekday) : []);
+  const morning = slots.filter((s) => s.label < '12:00');
+  const afternoon = slots.filter((s) => s.label >= '12:00');
+  const SlotGroup = ({ title, list }: { title: string; list: typeof slots }) => list.length ? (
+    <div class="slot-group">
+      <h3>{title}</h3>
+      <div class="slots">
+        {list.map((s) => (
+          <span>
+            <input type="radio" class="btn-check" name="start" id={`s${s.start}`} value={s.start} disabled={!s.free} required />
+            <label class="btn btn-sm" for={`s${s.start}`} title={s.free ? 'Free' : 'Already booked'}>{s.label}</label>
+          </span>
+        ))}
+      </div>
+    </div>
+  ) : null;
   return render(c, 'Book', (
     <>
-      <h1 class="h3">Book an appointment</h1>
-      <form method="get" action="/book" class="row g-2 align-items-end mb-4">
-        <div class="col-md-5">
-          <label class="form-label" for="doctor">Doctor</label>
-          <select class="form-select" id="doctor" name="doctor" required>
-            <option value="">Choose...</option>
-            {doctors.map((d) => <option value={d.sub} selected={d.sub === doctorId}>{d.name} - {d.specialty ?? 'General'}</option>)}
-          </select>
-        </div>
-        <div class="col-md-4">
-          <label class="form-label" for="date">Date</label>
-          <input class="form-control" type="date" id="date" name="date" value={date} min={today} max={maxDate} required />
-        </div>
-        <div class="col-md-3"><button class="btn btn-secondary w-100" type="submit">Show free slots</button></div>
-      </form>
+      <PageHead title="Book an appointment" sub="Choose a doctor, then a day and a free time." />
+      <section class="mb-4">
+        <h2 class="h5 mb-3">Doctor</h2>
+        {doctors.length ? (
+          <div class="doctor-grid">
+            {doctors.map((d) => (
+              <a class="doctor" href={`/book?doctor=${d.sub}&date=${date}`} aria-current={d.sub === doctorId ? 'true' : undefined}>
+                <span class="avatar">{initials(d.name)}</span>
+                <span><b>{d.name}</b><small>{d.specialty ?? 'General practice'}</small></span>
+              </a>
+            ))}
+          </div>
+        ) : <p class="empty">No doctors are available yet.</p>}
+      </section>
       {doctor ? (
-        <>
-          <h2 class="h5">{doctor.name}, {date}</h2>
-          {slots.length === 0 ? <p class="text-muted">No slots that day. Try another date.</p> : (
+        <section class="panel">
+          <h2>Day</h2>
+          <div class="days mb-2" role="list">
+            {days.map((d) => {
+              const p = dateParts(localToUtc(d, '12:00').toISOString());
+              return (
+                <a role="listitem" class={`day ${workDays.has(localParts(localToUtc(d, '12:00')).weekday) ? '' : 'is-off'}`} href={`/book?doctor=${doctor.sub}&date=${d}`} aria-current={d === date ? 'true' : undefined} title={workDays.has(localParts(localToUtc(d, '12:00')).weekday) ? undefined : 'Not working this day'}>
+                  <small>{p.weekday.slice(0, 3)}</small><b>{p.day}</b><small>{p.month}</small>
+                </a>
+              );
+            })}
+          </div>
+          <form method="get" action="/book" class="d-flex gap-2 align-items-center mb-2 small">
+            <input type="hidden" name="doctor" value={doctor.sub} />
+            <label for="date" class="muted">Or pick a date:</label>
+            <input class="form-control form-control-sm w-auto" type="date" id="date" name="date" value={date} min={today} max={maxDate} />
+            <button class="btn btn-sm btn-outline-primary" type="submit">Go</button>
+          </form>
+          {slots.length === 0 ? <p class="empty mt-3 mb-0">{doctor.name} has no free times on this day. Try another day.</p> : (
             <form method="post" action="/appointments">
               <input type="hidden" name="doctorId" value={doctor.sub} />
-              <div class="mb-3 d-flex flex-wrap gap-2">
-                {slots.map((s) => (
-                  <span>
-                    <input type="radio" class="btn-check" name="start" id={`s${s.start}`} value={s.start} disabled={!s.free} required />
-                    <label class={`btn btn-sm ${s.free ? 'btn-outline-primary' : 'btn-outline-secondary text-decoration-line-through'}`} for={`s${s.start}`}>{s.label}</label>
-                  </span>
-                ))}
-              </div>
-              <div class="mb-3 col-md-6">
+              <SlotGroup title="Morning" list={morning} />
+              <SlotGroup title="Afternoon" list={afternoon} />
+              <div class="mt-4 col-md-7">
                 <label class="form-label" for="reason">Reason for visit</label>
-                <input class="form-control" id="reason" name="reason" maxlength={200} required />
+                <input class="form-control" id="reason" name="reason" maxlength={200} required placeholder="For example: follow-up, rash, vaccination" />
               </div>
-              <button class="btn btn-primary" type="submit">Book</button>
+              <button class="btn btn-primary mt-3" type="submit">Book with {doctor.name}</button>
             </form>
           )}
-        </>
-      ) : null}
+        </section>
+      ) : doctors.length ? <p class="muted">Select a doctor to see their free times.</p> : null}
     </>
   ));
 });
@@ -172,13 +199,13 @@ patientRoutes.get('/records', requirePermission('records.view_own'), async (c) =
   await audit(u.sub, 'records.view', u.sub);
   return render(c, 'My records', (
     <>
-      <h1 class="h3">My medical records</h1>
+      <PageHead title="My medical records" sub="Written by your doctors. Only you and doctors you have booked with can see them." />
       {recs.length ? recs.map((r) => (
-        <div class="card mb-2"><div class="card-body">
-          <div class="small text-muted">{formatLocal(r.createdAt)}, {r.doctorName}</div>
-          <div class="fw-bold">{r.diagnosis}</div><div>{r.notes}</div>
-        </div></div>
-      )) : <p class="text-muted">No records yet.</p>}
+        <article class="panel">
+          <div class="muted small">{formatLocal(r.createdAt)}, {r.doctorName}</div>
+          <h2 class="mt-1 mb-1">{r.diagnosis}</h2><div>{r.notes}</div>
+        </article>
+      )) : <p class="empty">No records yet. They appear here after a visit.</p>}
     </>
   ));
 });
@@ -186,9 +213,9 @@ patientRoutes.get('/records', requirePermission('records.view_own'), async (c) =
 patientRoutes.get('/privacy', requirePermission('records.view_own'), (c) =>
   render(c, 'Privacy', (
     <>
-      <h1 class="h3">Your data</h1>
+      <PageHead title="Your data" sub="Download everything we hold about you, or ask us to delete your account." />
       <p>Consent version {c.get('user')!.profile.consentVersion ?? 'n/a'} given on {c.get('user')!.profile.consentAt ? formatLocal(c.get('user')!.profile.consentAt!) : 'n/a'}. <a href="/privacy-notice">Read the notice</a>.</p>
-      <div class="d-flex gap-2">
+      <div class="d-flex flex-wrap gap-2 panel">
         <a class="btn btn-outline-primary" href="/privacy/export">Download my data (JSON)</a>
         <form method="post" action="/privacy/delete-request">
           <button class="btn btn-outline-danger" type="submit">Request deletion of my account</button>
