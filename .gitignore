@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.aws-sam/
+.env
+.env.*
+!.env.example
+*.zip
+coverage/
+samconfig.local.toml
