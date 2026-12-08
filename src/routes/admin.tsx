@@ -12,7 +12,8 @@ import { Field } from '../views/layout';
 import { render, form } from './render';
 
 export const adminRoutes = new Hono<AppEnv>();
-const uuid = z.uuid();
+// Cognito subs look like UUIDs but do not always follow RFC 4122 variant bits, so accept any GUID shape.
+const uuid = z.guid();
 
 export async function adminDashboard(c: any) {
   const [p, d, a] = await Promise.all(ROLES.map((r) => listByRole(r)));

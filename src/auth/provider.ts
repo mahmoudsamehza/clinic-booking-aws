@@ -199,7 +199,10 @@ export class LocalProvider implements AuthProvider {
     if (this.users.has(key)) throw new AuthError('exists', 'An account with this email already exists.');
     this.checkPolicy(password);
     const salt = randomBytes(16).toString('hex');
-    const sub = randomUUID();
+    // Mimic Cognito: subs are UUID-shaped but often not RFC 4122 (variant nibble 0-7),
+    // so tests catch code that validates them too strictly.
+    const u = randomUUID();
+    const sub = u.slice(0, 19) + '01234567'[Math.floor(Math.random() * 8)] + u.slice(20);
     this.users.set(key, { sub, email: key, name, role, salt, hash: this.hash(password, salt), enabled: true, fails: 0, lockedUntil: 0 });
     return sub;
   }

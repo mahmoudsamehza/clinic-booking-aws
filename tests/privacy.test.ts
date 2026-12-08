@@ -90,3 +90,13 @@ test('erasing a doctor cancels their bookings and removes them from booking', as
   const html = await (await get('/book', pat.cookie)).text();
   assert.ok(!html.includes('Dr. Nour Hassan'));
 });
+
+test('Cognito-style ids (not RFC 4122) work on every id route', async () => {
+  const z = (await import('zod')).z;
+  const admin = await login('admin@clinic.example');
+  const karim = await userByEmail('dr.karim@clinic.example');
+  assert.equal(z.uuid().safeParse(karim.sub).success, false); // local ids mimic Cognito
+  assert.equal((await get(`/admin/users/${karim.sub}/delete`, admin.cookie)).status, 200);
+  const pat = await login('patient3@clinic.example');
+  assert.match(await (await get(`/book?doctor=${karim.sub}`, pat.cookie)).text(), /Dr\. Karim Adel,/);
+});

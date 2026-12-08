@@ -52,7 +52,7 @@ Full design: [docs/security.md](docs/security.md)
 ```bash
 npm ci
 npm run dev        # http://localhost:3000, prints demo logins
-npm test           # 32 tests: auth, RBAC, CSRF, XSS, double booking, reminders, privacy requests, account erasure
+npm test           # 33 tests: auth, RBAC, CSRF, XSS, double booking, reminders, privacy requests, account erasure
 npm run typecheck
 ```
 

@@ -11,7 +11,8 @@ import { StatusBadge } from '../views/layout';
 import { render, form } from './render';
 
 export const doctorRoutes = new Hono<AppEnv>();
-const uuid = z.uuid();
+// Cognito subs look like UUIDs but do not always follow RFC 4122 variant bits, so accept any GUID shape.
+const uuid = z.guid();
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
 
 export async function doctorDashboard(c: any) {
