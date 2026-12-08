@@ -4,7 +4,7 @@ Take these after deploying. Do not edit or fake any of them.
 
 ## Deployment
 - [ ] CloudFormation stack `clinic-booking` in CREATE_COMPLETE / UPDATE_COMPLETE, Outputs tab showing AppUrl
-- [ ] App opened in the browser at the `...lambda-url.eu-central-1.on.aws` URL (padlock visible)
+- [ ] App opened in the browser at the `...lambda-url.eu-north-1.on.aws` URL (padlock visible)
 - [ ] Lambda console: the two functions (arm64, Node.js 22)
 - [ ] DynamoDB table: capacity 10/10 + GSI 5/5 provisioned, TTL enabled, encryption "Owned by Amazon DynamoDB"
 - [ ] Cognito user pool: Lite tier, groups patient/doctor/admin

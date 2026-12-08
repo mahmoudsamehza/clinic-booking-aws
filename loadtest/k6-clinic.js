@@ -1,5 +1,5 @@
 // k6 load test: ramps 1 -> 25 -> 50 virtual users against the deployed URL.
-//   k6 run -e BASE_URL=https://xxxx.lambda-url.eu-central-1.on.aws \
+//   k6 run -e BASE_URL=https://xxxx.lambda-url.eu-north-1.on.aws \
 //          -e EMAIL=patient1@clinic.example -e PASSWORD='...' loadtest/k6-clinic.js
 // Uses only synthetic seeded accounts. Mostly reads, so the free DynamoDB
 // capacity (10 RCU) is the expected bottleneck, not Lambda.

@@ -51,7 +51,7 @@ Design choices that follow the law's main ideas (consent, purpose limitation, mi
 - Purpose stated in the privacy notice; only data needed for booking is collected
 - Patients can export their data and request deletion
 - Access limited by role and care relationship; access is logged
-- Data is stored in Frankfurt (outside Egypt). The law restricts cross-border transfer; a real deployment would need the regulator's licence/permit or an in-country region. Stated openly in the privacy notice
+- Data is stored in Stockholm, Sweden (outside Egypt). The law restricts cross-border transfer; a real deployment would need the regulator's licence/permit or an in-country region. Stated openly in the privacy notice
 
 ## Known limits (honest)
 - No WAF or API Gateway rate limiting (not free). Mitigations: Cognito lockout, fixed DynamoDB capacity, optional reserved concurrency, alarms

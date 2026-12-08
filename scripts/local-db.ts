@@ -16,7 +16,7 @@ export async function startLocalDb(port = 8000) {
 
 export async function createTable(name: string) {
   const c = new DynamoDBClient({
-    region: 'eu-central-1', endpoint: process.env.DYNAMODB_ENDPOINT,
+    region: 'eu-north-1', endpoint: process.env.DYNAMODB_ENDPOINT,
     credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
   });
   await c.send(new DeleteTableCommand({ TableName: name })).catch(() => undefined);

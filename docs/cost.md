@@ -34,4 +34,4 @@ API Gateway (12-month only), EC2 / ALB / NAT Gateway, RDS / Aurora, SES (not alw
 
 ## Cost if this were a real clinic (simulation only)
 
-At 5,000 patients and ~200,000 requests/month the same design still fits mostly in free allowances; the first likely costs would be DynamoDB capacity above 25 RCU/WCU (very roughly $0.50-0.60 per extra WCU-month and $0.10 per extra RCU-month; confirm on the DynamoDB pricing page for eu-central-1) and SNS email above 1,000/month. A production setup would also add a custom domain, WAF and backups (PITR), which cost money.
+At 5,000 patients and ~200,000 requests/month the same design still fits mostly in free allowances; the first likely costs would be DynamoDB capacity above 25 RCU/WCU (very roughly $0.50-0.60 per extra WCU-month and $0.10 per extra RCU-month; confirm on the DynamoDB pricing page for eu-north-1) and SNS email above 1,000/month. A production setup would also add a custom domain, WAF and backups (PITR), which cost money.

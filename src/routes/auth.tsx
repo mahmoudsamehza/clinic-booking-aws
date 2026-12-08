@@ -123,7 +123,7 @@ authRoutes.get('/privacy-notice', (c) =>
         <li><b>What we keep:</b> your name, email, optional phone, appointments, and records written by your doctor.</li>
         <li><b>Why:</b> to book and manage appointments (your consent is recorded with a version and date).</li>
         <li><b>Who can see it:</b> you, and doctors you have booked with. Administrators manage accounts but cannot read medical records.</li>
-        <li><b>Where:</b> AWS eu-central-1 (Frankfurt), encrypted at rest and over HTTPS. Data leaves Egypt, which Egypt's Personal Data Protection Law (No. 151 of 2020) regulates; a real deployment would need the required licence/permit.</li>
+        <li><b>Where:</b> AWS eu-north-1 (Stockholm), encrypted at rest and over HTTPS. Data leaves Egypt, which Egypt's Personal Data Protection Law (No. 151 of 2020) regulates; a real deployment would need the required licence/permit.</li>
         <li><b>Your rights:</b> download your data or request deletion from the Privacy page.</li>
         <li><b>Retention:</b> notifications 90 days, audit logs 1 year, then deleted automatically.</li>
       </ul>

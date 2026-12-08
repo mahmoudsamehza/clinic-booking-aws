@@ -3,7 +3,7 @@ version = 0.1
 
 [default.deploy.parameters]
 stack_name = "clinic-booking"
-region = "eu-central-1"
+region = "eu-north-1"
 resolve_s3 = true # creates a small SAM artifacts bucket (see docs/cost.md)
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true

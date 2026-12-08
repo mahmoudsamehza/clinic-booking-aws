@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   One-time setup for keyless GitHub Actions deploys (OIDC). Creates the GitHub
-  OIDC provider, a deploy role GitHub can assume (only from the main branch of
-  one repo), a CloudFormation execution role, and a small artifacts bucket whose
+  OIDC provider, a deploy role GitHub can assume (only from the main branch or the
+  production environment of one repo), a CloudFormation execution role, and a small artifacts bucket whose
   objects expire after 1 day. IAM and OIDC are free; the bucket holds a few MB
   for at most a day (S3 is the only non-always-free piece, see docs/cost.md).
 
@@ -126,7 +126,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepo}:ref:refs/heads/main
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepo}:ref:refs/heads/main
+                  - !Sub repo:${GitHubRepo}:environment:production
       Policies:
         - PolicyName: deploy
           PolicyDocument:

@@ -16,7 +16,7 @@ function authMode(): AuthMode {
 
 export const config = {
   tableName: env.TABLE_NAME ?? 'clinic-local',
-  region: env.AWS_REGION ?? 'eu-central-1',
+  region: env.AWS_REGION ?? 'eu-north-1',
   dynamoEndpoint: env.DYNAMODB_ENDPOINT, // only set locally / in CI
   transactShim: env.DDB_TRANSACT_SHIM === '1', // dynalite has no TransactWriteItems
   authMode: authMode(),

@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 - **Service model:** FaaS / serverless (Lambda), managed NoSQL database (DynamoDB), identity as a service (Cognito). Mostly PaaS-style managed services; no servers to patch.
-- **Deployment model:** public cloud, single region `eu-central-1` (Frankfurt).
+- **Deployment model:** public cloud, single region `eu-north-1` (Stockholm).
 - **Why no API Gateway / RDS / EC2 / NAT / ALB:** none are always-free. Function URLs give HTTPS at no extra cost.
 
 More detail: [docs/architecture.md](docs/architecture.md)
@@ -65,7 +65,7 @@ See [docs/deployment.md](docs/deployment.md). Short version from AWS CloudShell:
 ```bash
 git clone <repo> && cd clinic-booking-aws
 npm ci && npm run build
-sam deploy --guided   # stack clinic-booking, region eu-central-1, AlertEmail=you@example.com
+sam deploy --guided   # stack clinic-booking, region eu-north-1, AlertEmail=you@example.com
 ```
 
 ## Cost

@@ -2,7 +2,7 @@
 
 Everything runs from **AWS CloudShell** (free, in the AWS console, already has AWS CLI, SAM CLI, Node and git). No access keys on laptops.
 
-Region: `eu-central-1` (Frankfurt). Pick it in the console's top-right region menu before opening CloudShell.
+Region: `eu-north-1` (Stockholm). AWS Free plan accounts are limited to one region, and this account's is Stockholm. Pick it in the console's top-right region menu before opening CloudShell.
 
 ## 0. Before you start (cost safety)
 
@@ -22,7 +22,7 @@ sam deploy --guided
 Answers for `--guided`:
 
 - Stack name: `clinic-booking`
-- Region: `eu-central-1`
+- Region: `eu-north-1`
 - Parameter AlertEmail: the email that should get alarms
 - Parameter ReservedConcurrency: `0` (leave unset unless Service Quotas shows account concurrency of at least 100)
 - Confirm changes before deploy: `y`
@@ -41,7 +41,7 @@ Then:
 export TABLE_NAME=<TableName output>
 export USER_POOL_ID=<UserPoolId output>
 export USER_POOL_CLIENT_ID=<UserPoolClientId output>
-export AWS_REGION=eu-central-1
+export AWS_REGION=eu-north-1
 read -s -p "Demo password: " SEED_PASSWORD; export SEED_PASSWORD; echo
 npm run seed
 ```
@@ -69,7 +69,7 @@ In GitHub: Settings, then Secrets and variables, then Actions, then **Variables*
 - `AWS_CFN_ROLE_ARN` = CfnExecutionRoleArn output
 - `AWS_ARTIFACTS_BUCKET` = ArtifactsBucketName output
 - `ALERT_EMAIL` = alarm email
-- optional `AWS_REGION` (default eu-central-1), `STACK_NAME` (default clinic-booking)
+- optional `AWS_REGION` (default eu-north-1), `STACK_NAME` (default clinic-booking)
 
 These are not secrets (no keys). Also create an environment named `production` (Settings, then Environments) so you can add a manual approval if you want.
 
