@@ -84,4 +84,10 @@ Expected **$0/month** at demo scale on always-free allowances. One exception: de
 
 ## Team
 
-_Names, IDs and responsibilities to be added._
+- Mahmoud Sameh (122300010): architecture, AWS deployment, infrastructure as code (SAM)
+- Hussein Mohamed (192200112): booking logic and DynamoDB data model
+- Omar Eslam (192200032): security (Cognito auth, RBAC, privacy / PDPL)
+- Abdelrahman Ezzat (192200175): monitoring, alarms and k6 load test
+- Hamed Mohamed (191900056): CI/CD pipeline, testing, report and demo
+
+Each member explains their part in the demo.
