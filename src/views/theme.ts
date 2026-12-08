@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // Clinic theme layered on top of Bootstrap. Served from /static/app.css with the
 // Atkinson Hyperlegible font embedded (no external requests, CSP stays 'self').
 
@@ -140,3 +142,6 @@ a:hover{color:var(--teal-dark)}
 footer.site-foot{color:var(--ink-soft);font-size:.9rem;padding-top:2rem;padding-bottom:2rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
+
+// Changes whenever the theme changes, so browsers never reuse an old cached stylesheet.
+export const CSS_VERSION = createHash('sha256').update(THEME_CSS).digest('hex').slice(0, 10);

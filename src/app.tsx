@@ -14,7 +14,7 @@ import { PageHead } from './views/layout';
 import { listNotifications, markNotificationsRead } from './db/repo';
 import { formatLocal } from './lib/time';
 import { metric, log } from './lib/metrics';
-import { THEME_CSS } from './views/theme';
+import { THEME_CSS, CSS_VERSION } from './views/theme';
 
 let css: string | undefined;
 function appCss() {
@@ -40,7 +40,7 @@ export function createApp() {
 
   app.get('/health', (c) => c.json({ ok: true, time: new Date().toISOString() }));
   app.get('/static/app.css', (c) => {
-    c.header('Cache-Control', 'public, max-age=86400');
+    c.header('Cache-Control', 'public, max-age=31536000, immutable'); // URL carries ?v=<hash>
     return c.body(appCss(), 200, { 'Content-Type': 'text/css; charset=utf-8' });
   });
 
@@ -75,13 +75,13 @@ export function createApp() {
   app.route('/', doctorRoutes);
   app.route('/', adminRoutes);
 
-  app.notFound((c) => c.html('<!doctype html><title>404</title><link rel="stylesheet" href="/static/app.css"><div class="container py-5"><h1>404</h1><p>Page not found.</p><a href="/">Home</a></div>', 404));
+  app.notFound((c) => c.html(`<!doctype html><title>404</title><link rel="stylesheet" href="/static/app.css?v=${CSS_VERSION}"><div class="container py-5"><h1>404</h1><p>Page not found.</p><a href="/">Home</a></div>`, 404));
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse(); // e.g. CSRF 403, body too large
     metric('ServerErrors');
     log('error', 'unhandled', { path: c.req.path, error: err.message });
-    return c.html('<!doctype html><title>Error</title><link rel="stylesheet" href="/static/app.css"><div class="container py-5"><h1>Something went wrong</h1><p>The error was logged.</p><a href="/">Home</a></div>', 500);
+    return c.html(`<!doctype html><title>Error</title><link rel="stylesheet" href="/static/app.css?v=${CSS_VERSION}"><div class="container py-5"><h1>Something went wrong</h1><p>The error was logged.</p><a href="/">Home</a></div>`, 500);
   });
 
   return app;

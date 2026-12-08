@@ -1,6 +1,7 @@
 import type { Child } from 'hono/jsx';
 import type { SessionUser } from '../middleware/security';
 import { config } from '../config';
+import { CSS_VERSION } from './theme';
 
 export interface PageProps {
   title: string;
@@ -36,7 +37,7 @@ export function Layout({ title, user, path = '/', flash, unread, bare, children 
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title} | Clinic Booking</title>
-        <link rel="stylesheet" href="/static/app.css" />
+        <link rel="stylesheet" href={`/static/app.css?v=${CSS_VERSION}`} />
       </head>
       <body>
         <header class="site-header">

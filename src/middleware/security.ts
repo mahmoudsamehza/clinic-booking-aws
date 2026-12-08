@@ -6,6 +6,7 @@ import { auth } from '../auth/provider';
 import { can, type Permission, type Role } from '../auth/rbac';
 import { getProfile, audit, type Profile } from '../db/repo';
 import { metric } from '../lib/metrics';
+import { CSS_VERSION } from '../views/theme';
 
 export interface SessionUser { sub: string; email: string; role: Role; profile: Profile }
 export type AppEnv = { Variables: { user: SessionUser | null } };
@@ -85,8 +86,8 @@ export async function forbidden(c: Context<AppEnv>, what: string) {
   metric('Forbidden403');
   await audit(user?.sub ?? 'anonymous', 'access.denied', c.req.path, what);
   return c.html(
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>403</title>' +
-      '<link rel="stylesheet" href="/static/app.css"></head><body class="container py-5">' +
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>403</title>` +
+      `<link rel="stylesheet" href="/static/app.css?v=${CSS_VERSION}"></head><body class="container py-5">` +
       '<h1>403 - Not allowed</h1><p>You do not have permission to do that.</p><a href="/">Back</a></body></html>',
     403,
   );
