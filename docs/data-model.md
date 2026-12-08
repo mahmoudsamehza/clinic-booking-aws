@@ -11,6 +11,6 @@ Table keys: `PK` (partition), `SK` (sort). One global index `GSI1` (`GSI1PK`, `G
 - `PATIENT#<sub>` / `APPT#<start>#<id>`: patient's copy for listing (kept in sync by transactions)
 - `PATIENT#<sub>` / `RECORD#<time>#<id>`: medical record entry
 - `AUDIT#<yyyy-mm-dd>` / `<time>#<id>`: audit event, expires after 1 year
-- `DSR#<sub>` / `<time>`: privacy request (export / deletion)
+- `DSR#<sub>` / `<time>`: privacy request (export / deletion). GSI1: `DSR` / time, so admins can list all requests without a scan
 
 Access patterns are all `GetItem` or `Query`; there is no `Scan`, so cost stays flat as data grows.

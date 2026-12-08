@@ -177,6 +177,7 @@ Resources:
                 - cognito-idp:AdminDisableUser
                 - cognito-idp:AdminEnableUser
                 - cognito-idp:AdminUserGlobalSignOut
+                - cognito-idp:AdminDeleteUser
               Resource: !GetAtt UserPool.Arn
             - Sid: Notify
               Effect: Allow

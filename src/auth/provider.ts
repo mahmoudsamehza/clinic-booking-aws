@@ -11,6 +11,7 @@ import {
   AdminDisableUserCommand,
   AdminEnableUserCommand,
   AdminUserGlobalSignOutCommand,
+  AdminDeleteUserCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import { config } from '../config';
@@ -31,6 +32,7 @@ export interface AuthProvider {
   createUser(email: string, password: string, name: string, role: Role): Promise<string>;
   setRole(email: string, from: Role, to: Role): Promise<void>;
   setEnabled(email: string, enabled: boolean): Promise<void>;
+  deleteUser(email: string): Promise<void>;
   verify(token: string): Promise<Identity | null>;
 }
 
@@ -133,6 +135,14 @@ class CognitoProvider implements AuthProvider {
     }
   }
 
+  async deleteUser(email: string) {
+    try {
+      await this.client.send(new AdminDeleteUserCommand({ UserPoolId: config.userPoolId, Username: email }));
+    } catch (err: any) {
+      if (err?.name !== 'UserNotFoundException') throw err; // already gone: fine
+    }
+  }
+
   async verify(token: string): Promise<Identity | null> {
     try {
       const p = await this.verifier.verify(token);
@@ -202,6 +212,10 @@ export class LocalProvider implements AuthProvider {
   async setEnabled(email: string, enabled: boolean) {
     const u = this.users.get(email.toLowerCase());
     if (u) u.enabled = enabled;
+  }
+
+  async deleteUser(email: string) {
+    this.users.delete(email.toLowerCase());
   }
 
   async verify(token: string): Promise<Identity | null> {

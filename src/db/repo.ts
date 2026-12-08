@@ -11,7 +11,7 @@
  *  PATIENT#<sub>         APPT#<startIso>#<id>      patient's copy for listing
  *  PATIENT#<sub>         RECORD#<iso>#<id>         medical record entry
  *  AUDIT#<yyyy-mm-dd>    <iso>#<id>                audit log (TTL)
- *  DSR#<sub>             <iso>                     data-subject (privacy) request
+ *  DSR#<sub>             <iso>                     data-subject (privacy) request (GSI1: DSR / <iso>)
  */
 import { randomUUID } from 'node:crypto';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
@@ -360,12 +360,121 @@ export async function auditForDay(day: string) {
 
 // ---------- privacy ----------
 
+export interface DataSubjectRequest {
+  sub: string;
+  at: string;
+  kind: 'export' | 'delete';
+  note: string;
+  status: 'open' | 'completed';
+  completedAt?: string;
+}
+
 export async function addDataSubjectRequest(sub: string, kind: 'export' | 'delete', note: string) {
   const at = now();
+  // export requests are fulfilled instantly (self-service download); deletions wait for an admin
+  const status = kind === 'export' ? 'completed' : 'open';
   await ddb.send(new PutCommand({
     TableName: TABLE(),
-    Item: { PK: `DSR#${sub}`, SK: at, kind, note, status: 'open', at },
+    Item: {
+      PK: `DSR#${sub}`, SK: at, GSI1PK: 'DSR', GSI1SK: at,
+      sub, kind, note, status, at, ...(status === 'completed' ? { completedAt: at } : {}),
+    },
   }));
+}
+
+/** All privacy requests, newest first (admin view). */
+export async function listDataSubjectRequests(limit = 200) {
+  const r = await ddb.send(new QueryCommand({
+    TableName: TABLE(), IndexName: 'GSI1',
+    KeyConditionExpression: 'GSI1PK = :pk',
+    ExpressionAttributeValues: { ':pk': 'DSR' },
+    ScanIndexForward: false, Limit: limit,
+  }));
+  return (r.Items ?? []).map((i) => ({ ...strip<DataSubjectRequest>(i)!, sub: String(i.PK).slice(4) }));
+}
+
+export async function completeDataSubjectRequests(sub: string) {
+  const r = await ddb.send(new QueryCommand({
+    TableName: TABLE(),
+    KeyConditionExpression: 'PK = :pk',
+    ExpressionAttributeValues: { ':pk': `DSR#${sub}` },
+  }));
+  const ts = now();
+  for (const i of r.Items ?? []) {
+    if (i.status === 'completed') continue;
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE(), Key: { PK: i.PK, SK: i.SK },
+      UpdateExpression: 'SET #s = :c, completedAt = :t',
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: { ':c': 'completed', ':t': ts },
+    }));
+  }
+}
+
+async function deletePartition(pk: string, skPrefix?: string) {
+  let start: Record<string, any> | undefined;
+  let n = 0;
+  do {
+    const r = await ddb.send(new QueryCommand({
+      TableName: TABLE(),
+      KeyConditionExpression: skPrefix ? 'PK = :pk AND begins_with(SK, :sk)' : 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': pk, ...(skPrefix ? { ':sk': skPrefix } : {}) },
+      ProjectionExpression: 'PK, SK',
+      ExclusiveStartKey: start,
+    }));
+    for (const i of r.Items ?? []) {
+      await ddb.send(new DeleteCommand({ TableName: TABLE(), Key: { PK: i.PK, SK: i.SK } }));
+      n++;
+    }
+    start = r.LastEvaluatedKey;
+  } while (start);
+  return n;
+}
+
+export interface EraseResult { deletedItems: number; cancelledAppointments: Appointment[] }
+
+/**
+ * Permanently erases a user's personal data (right to erasure).
+ *  - patient: profile, notifications, appointments (both copies), records,
+ *    care links; future bookings are cancelled and their slots freed.
+ *  - doctor: profile, notifications, availability, slot locks, care links;
+ *    future bookings are cancelled for the patient. Records the doctor wrote
+ *    stay in the patients' files (they are the patients' health data).
+ * Privacy requests are kept, marked completed, as proof the request was handled.
+ */
+export async function eraseUserData(profile: Profile): Promise<EraseResult> {
+  const sub = profile.sub;
+  const nowIso = now();
+  let deleted = 0;
+  const cancelled: Appointment[] = [];
+  const active = (a: Appointment) => (a.status === 'pending' || a.status === 'confirmed') && a.start > nowIso;
+
+  if (profile.role === 'patient') {
+    for (const a of await patientAppointments(sub)) {
+      if (active(a)) {
+        await ddb.send(new DeleteCommand({ TableName: TABLE(), Key: { PK: `DOCTOR#${a.doctorId}`, SK: `SLOT#${a.start}` } }));
+        cancelled.push(a);
+      }
+      await ddb.send(new DeleteCommand({ TableName: TABLE(), Key: { PK: `APPT#${a.id}`, SK: 'META' } }));
+      await ddb.send(new DeleteCommand({ TableName: TABLE(), Key: { PK: `DOCTOR#${a.doctorId}`, SK: `PATIENT#${sub}` } }));
+      deleted += 2;
+    }
+    deleted += await deletePartition(`PATIENT#${sub}`);
+  }
+
+  if (profile.role === 'doctor') {
+    for (const a of await doctorAppointments(sub, '0', '9')) {
+      if (active(a)) {
+        await setAppointmentStatus(a, 'cancelled');
+        cancelled.push(a);
+      }
+    }
+    deleted += await deletePartition(`DOCTOR#${sub}`);
+  }
+
+  deleted += await deletePartition(`USER#${sub}`);
+  await completeDataSubjectRequests(sub);
+  return { deletedItems: deleted, cancelledAppointments: cancelled };
 }
 
 export async function exportUserData(sub: string) {

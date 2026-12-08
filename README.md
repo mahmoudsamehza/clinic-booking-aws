@@ -32,7 +32,7 @@ More detail: [docs/architecture.md](docs/architecture.md)
 
 - Patient self-registration with recorded consent (English + Arabic), login, booking with live free-slot list, cancel, view own records, download own data (JSON), request deletion
 - Doctor: weekly availability, schedule (confirm / complete / cancel), patient list, read and add records only for own patients
-- Admin: create doctor/admin accounts, change roles, disable users, audit log, monitoring test page. Admins cannot read medical records
+- Admin: create doctor/admin accounts, change roles, disable or permanently delete users, handle privacy (deletion) requests, audit log, monitoring test page. Admins cannot read medical records
 - Double-booking is impossible: a DynamoDB transaction writes a slot lock with `attribute_not_exists`, so only one of two simultaneous bookings succeeds
 - In-app notifications for every event; optional email through SNS; reminders 24 h before
 
@@ -52,7 +52,7 @@ Full design: [docs/security.md](docs/security.md)
 ```bash
 npm ci
 npm run dev        # http://localhost:3000, prints demo logins
-npm test           # 25 tests: auth, RBAC, CSRF, XSS, double booking, reminders
+npm test           # 32 tests: auth, RBAC, CSRF, XSS, double booking, reminders, privacy requests, account erasure
 npm run typecheck
 ```
 

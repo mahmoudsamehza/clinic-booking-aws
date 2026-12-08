@@ -1,7 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { auth, AuthError } from '../auth/provider';
-import { listByRole, getProfile, putProfile, updateProfileFields, auditForDay, audit } from '../db/repo';
+import {
+  listByRole, getProfile, putProfile, updateProfileFields, auditForDay, audit, listDataSubjectRequests, eraseUserData,
+} from '../db/repo';
+import { notify } from '../lib/notify';
 import { requirePermission, flash, type AppEnv } from '../middleware/security';
 import { ROLES, type Role } from '../auth/rbac';
 import { formatLocal } from '../lib/time';
@@ -17,6 +20,7 @@ export async function adminDashboard(c: any) {
   const events = await auditForDay(today);
   const denied = events.filter((e) => e.action === 'access.denied').length;
   const failed = events.filter((e) => e.action === 'auth.login_failed').length;
+  const openDeletes = (await listDataSubjectRequests()).filter((r) => r.kind === 'delete' && r.status === 'open').length;
   return render(c, 'Overview', (
     <>
       <h1 class="h3">Clinic overview</h1>
@@ -25,6 +29,7 @@ export async function adminDashboard(c: any) {
           <div class="col-6 col-md-4 col-lg-2"><div class="card text-center"><div class="card-body"><div class="h4 m-0">{v}</div><div class="small text-muted">{k}</div></div></div></div>
         ))}
       </div>
+      {openDeletes ? <div class="alert alert-warning"><a href="/admin/privacy">{openDeletes} account deletion request{openDeletes > 1 ? 's' : ''} waiting</a></div> : null}
       <p>Admins manage accounts and monitoring. Medical records are not visible to admins.</p>
     </>
   ));
@@ -54,8 +59,9 @@ adminRoutes.get('/admin/users', requirePermission('users.manage'), async (c) => 
                             <button class="btn btn-sm btn-outline-primary">Set</button>
                           </form>
                           <form method="post" action={`/admin/users/${u.sub}/${u.disabled ? 'enable' : 'disable'}`}>
-                            <button class={`btn btn-sm ${u.disabled ? 'btn-outline-success' : 'btn-outline-danger'}`}>{u.disabled ? 'Enable' : 'Disable'}</button>
+                            <button class={`btn btn-sm ${u.disabled ? 'btn-outline-success' : 'btn-outline-warning'}`}>{u.disabled ? 'Enable' : 'Disable'}</button>
                           </form>
+                          <a class="btn btn-sm btn-outline-danger" href={`/admin/users/${u.sub}/delete`}>Delete</a>
                         </div>
                       )}</td>
                     </tr>
@@ -172,4 +178,97 @@ adminRoutes.get('/admin/monitoring', requirePermission('monitoring.test'), (c) =
 adminRoutes.post('/admin/monitoring/simulate-error', requirePermission('monitoring.test'), async (c) => {
   await audit(c.get('user')!.sub, 'monitoring.simulate_error');
   throw new Error('Simulated failure for alarm testing');
+});
+
+// ---------- privacy requests + account erasure ----------
+
+adminRoutes.get('/admin/privacy', requirePermission('users.manage'), async (c) => {
+  const reqs = await listDataSubjectRequests();
+  const people = new Map<string, Awaited<ReturnType<typeof getProfile>>>();
+  for (const r of reqs) if (!people.has(r.sub)) people.set(r.sub, await getProfile(r.sub));
+  return render(c, 'Privacy requests', (
+    <>
+      <h1 class="h3">Privacy requests</h1>
+      <p class="text-muted small">Data export requests are fulfilled instantly by the patient's own download. Deletion requests wait here for an admin.</p>
+      {reqs.length ? (
+        <table class="table table-sm align-middle">
+          <thead><tr><th>Date</th><th>User</th><th>Type</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {reqs.map((r) => {
+              const p = people.get(r.sub);
+              return (
+                <tr>
+                  <td>{formatLocal(r.at)}</td>
+                  <td>{p ? <>{p.name}<div class="small text-muted">{p.email} ({p.role})</div></> : <span class="text-muted">account erased</span>}</td>
+                  <td>{r.kind === 'delete' ? 'Delete account' : 'Data export'}</td>
+                  <td><span class={`badge bg-${r.status === 'open' ? 'warning' : 'success'}`}>{r.status}</span>{r.completedAt ? <div class="small text-muted">{formatLocal(r.completedAt)}</div> : null}</td>
+                  <td>{r.status === 'open' && r.kind === 'delete' && p ? <a class="btn btn-sm btn-danger" href={`/admin/users/${r.sub}/delete`}>Review and delete</a> : null}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : <p class="text-muted">No requests.</p>}
+    </>
+  ));
+});
+
+async function deletable(c: any, id: string) {
+  const me = c.get('user')!.sub;
+  const target = await getProfile(id);
+  if (!target) return { error: 'User not found.' as const };
+  if (target.sub === me) return { error: 'You cannot delete your own account.' as const };
+  if (target.role === 'admin' && (await listByRole('admin')).length <= 1) return { error: 'Cannot delete the last admin.' as const };
+  return { target };
+}
+
+adminRoutes.get('/admin/users/:id/delete', requirePermission('users.manage'), async (c) => {
+  const id = uuid.safeParse(c.req.param('id'));
+  if (!id.success) return c.notFound();
+  const d = await deletable(c, id.data);
+  if ('error' in d) { flash(c, 'danger', d.error!); return c.redirect('/admin/users'); }
+  const t = d.target!;
+  return render(c, 'Delete account', (
+    <div class="col-lg-7">
+      <h1 class="h3">Delete {t.name}?</h1>
+      <p>{t.email} ({t.role})</p>
+      <div class="alert alert-danger">This permanently deletes the account and cannot be undone.</div>
+      <ul>
+        <li>The login is removed from Cognito.</li>
+        <li>Profile and notifications are deleted.</li>
+        {t.role === 'patient' ? <li>Appointments and medical records are deleted; future bookings are cancelled and the doctors are notified.</li> : null}
+        {t.role === 'doctor' ? <li>Availability is deleted; future appointments are cancelled and the patients are notified. Records the doctor wrote stay in the patients' files.</li> : null}
+        <li>The audit log keeps an entry that the deletion happened.</li>
+      </ul>
+      <form method="post" action={`/admin/users/${t.sub}/delete`} class="card card-body">
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="confirm" name="confirm" value="yes" required />
+          <label class="form-check-label" for="confirm">I understand this permanently deletes {t.name}'s account.</label>
+        </div>
+        <div class="d-flex gap-2">
+          <button class="btn btn-danger" type="submit">Delete permanently</button>
+          <a class="btn btn-secondary" href="/admin/users">Cancel</a>
+        </div>
+      </form>
+    </div>
+  ));
+});
+
+adminRoutes.post('/admin/users/:id/delete', requirePermission('users.manage'), async (c) => {
+  const id = uuid.safeParse(c.req.param('id'));
+  if (!id.success) return c.notFound();
+  const f = await form(c, z.object({ confirm: z.literal('yes') }));
+  if (!f.ok) { flash(c, 'danger', 'Tick the confirmation box to delete.'); return c.redirect(`/admin/users/${id.data}/delete`); }
+  const d = await deletable(c, id.data);
+  if ('error' in d) { flash(c, 'danger', d.error!); return c.redirect('/admin/users'); }
+  const t = d.target!;
+  await auth().deleteUser(t.email);
+  const result = await eraseUserData(t);
+  for (const a of result.cancelledAppointments) {
+    const other = t.role === 'patient' ? a.doctorId : a.patientId;
+    await notify(other, 'Appointment cancelled', `The appointment on ${formatLocal(a.start)} was cancelled because the ${t.role}'s account was closed.`);
+  }
+  await audit(c.get('user')!.sub, 'user.erase', t.sub, `${t.role}; ${result.deletedItems} items; ${result.cancelledAppointments.length} appointments cancelled`);
+  flash(c, 'success', `${t.name}'s account was deleted.`);
+  return c.redirect('/admin/users');
 });

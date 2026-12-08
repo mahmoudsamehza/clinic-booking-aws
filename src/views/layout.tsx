@@ -15,7 +15,7 @@ function NavLinks({ user, unread }: { user: SessionUser; unread?: number }) {
       ? [['/', 'Dashboard'], ['/book', 'Book'], ['/records', 'My records'], ['/privacy', 'Privacy']]
       : user.role === 'doctor'
         ? [['/', 'Schedule'], ['/availability', 'Availability'], ['/patients', 'Patients']]
-        : [['/', 'Overview'], ['/admin/users', 'Users'], ['/admin/audit', 'Audit log'], ['/admin/monitoring', 'Monitoring']];
+        : [['/', 'Overview'], ['/admin/users', 'Users'], ['/admin/privacy', 'Privacy requests'], ['/admin/audit', 'Audit log'], ['/admin/monitoring', 'Monitoring']];
   return (
     <>
       {links.map(([href, label]) => (

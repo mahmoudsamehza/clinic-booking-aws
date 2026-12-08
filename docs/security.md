@@ -49,7 +49,7 @@ Mapped to the evaluation form's security criterion. Each item says where it live
 Design choices that follow the law's main ideas (consent, purpose limitation, minimisation, security, data subject rights). This is not a legal certification.
 - Explicit consent for health data at registration, stored with version and timestamp, Arabic + English text
 - Purpose stated in the privacy notice; only data needed for booking is collected
-- Patients can export their data and request deletion
+- Patients can export their data and request deletion; admins see deletion requests under Privacy requests and erase the account (Cognito login, profile, appointments, records, notifications), with an audit entry and the request marked completed
 - Access limited by role and care relationship; access is logged
 - Data is stored in Stockholm, Sweden (outside Egypt). The law restricts cross-border transfer; a real deployment would need the regulator's licence/permit or an in-country region. Stated openly in the privacy notice
 
