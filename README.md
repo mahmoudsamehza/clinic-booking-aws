@@ -2,7 +2,7 @@
 
 SET 472 Cloud Computing team project. Patients book doctor appointments, doctors manage their schedule and write records, admins manage accounts and monitoring. Synthetic data only.
 
-Live URL: _added after first deploy_ (Lambda Function URL, HTTPS)
+Live URL: https://dy7zp4yi2gncgs65hw2cg2ttsa0vffze.lambda-url.eu-north-1.on.aws/ (Lambda Function URL, HTTPS, region eu-north-1)
 
 ## Architecture
 

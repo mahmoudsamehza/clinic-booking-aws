@@ -46,6 +46,8 @@ read -s -p "Demo password: " SEED_PASSWORD; export SEED_PASSWORD; echo
 npm run seed
 ```
 
+   Alternative without cloning the repo (e.g. private repo): copy `scripts/seed-cloudshell.py` into CloudShell and run `python3 seed-cloudshell.py`. It generates and prints a random demo password.
+
 3. Open `AppUrl` and log in as `admin@clinic.example`, `dr.salma@clinic.example` or `patient1@clinic.example` with that password.
 
 ## 2. Automatic deploys from GitHub (optional, recommended for the CI/CD mark)
