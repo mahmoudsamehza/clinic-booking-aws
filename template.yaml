@@ -1,0 +1,385 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  SET 472 Cloud-Based Clinic Booking System. Zero-cost serverless design:
+  Lambda (Function URL) + DynamoDB (provisioned, inside always-free 25 RCU/WCU)
+  + Cognito Lite + SNS + EventBridge Scheduler + CloudWatch. No API Gateway,
+  NAT, load balancer, RDS, KMS customer keys or custom domain.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Email that receives CloudWatch alarm notifications (confirm the SNS email).
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 50
+    Description: >
+      Hard cap on concurrent app executions (cost and abuse ceiling). 0 = not set.
+      New accounts often have a low account concurrency quota (e.g. 10), which
+      does not allow reserving; check Service Quotas before setting this.
+
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 10
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref ClinicTable
+        NOTIFY_TOPIC_ARN: !Ref NotifyTopic
+        CLINIC_TZ: Africa/Cairo
+        METRICS_NAMESPACE: ClinicBooking
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ---------------- Data ----------------
+  ClinicTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      # Provisioned + Standard class is what the always-free tier covers.
+      # Table 10/10 + GSI 5/5 = 15 RCU / 15 WCU, under the free 25/25.
+      # Encryption at rest is on by default with an AWS owned key (no KMS cost).
+      BillingMode: PROVISIONED
+      TableClass: STANDARD
+      ProvisionedThroughput: { ReadCapacityUnits: 10, WriteCapacityUnits: 10 }
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GSI1PK, AttributeType: S }
+        - { AttributeName: GSI1SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - { AttributeName: GSI1PK, KeyType: HASH }
+            - { AttributeName: GSI1SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # ---------------- Identity ----------------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-users
+      UserPoolTier: LITE # 10,000 MAU always free
+      UsernameAttributes: [email]
+      DeletionProtection: INACTIVE
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: false }
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 3
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: admin_only, Priority: 1 }]
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: web-backend
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 1
+      AccessTokenValidity: 1
+      RefreshTokenValidity: 1
+      TokenValidityUnits: { IdToken: hours, AccessToken: hours, RefreshToken: days }
+
+  PatientGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: patient, Precedence: 3 }
+  DoctorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: doctor, Precedence: 2 }
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admin, Precedence: 1 }
+
+  # ---------------- Messaging ----------------
+  NotifyTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub ${AWS::StackName}-patient-notifications
+      DisplayName: Clinic Booking
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub ${AWS::StackName}-alerts
+      DisplayName: Clinic Alerts
+      Subscription:
+        - { Protocol: email, Endpoint: !Ref AlertEmail }
+
+  # ---------------- Compute ----------------
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-app
+      RetentionInDays: 7
+
+  AppFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-app
+      Description: Clinic web app (Hono, server-rendered)
+      CodeUri: dist/app
+      Handler: index.handler
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      LoggingConfig: { LogGroup: !Ref AppLogGroup, LogFormat: Text }
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPool
+          USER_POOL_CLIENT_ID: !Ref UserPoolClient
+      FunctionUrlConfig:
+        AuthType: NONE # public website; auth is done in-app with Cognito tokens
+        InvokeMode: BUFFERED
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:ConditionCheckItem
+              Resource:
+                - !GetAtt ClinicTable.Arn
+                - !Sub ${ClinicTable.Arn}/index/GSI1
+            - Sid: CognitoAdmin
+              Effect: Allow
+              Action:
+                - cognito-idp:AdminConfirmSignUp
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminRemoveUserFromGroup
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminSetUserPassword
+                - cognito-idp:AdminDisableUser
+                - cognito-idp:AdminEnableUser
+                - cognito-idp:AdminUserGlobalSignOut
+              Resource: !GetAtt UserPool.Arn
+            - Sid: Notify
+              Effect: Allow
+              Action: [sns:Publish, sns:Subscribe]
+              Resource: !Ref NotifyTopic
+
+  ReminderLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-reminders
+      RetentionInDays: 7
+
+  ReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-reminders
+      Description: Sends appointment reminders (every 15 minutes)
+      CodeUri: dist/reminder
+      Handler: index.handler
+      Timeout: 60
+      LoggingConfig: { LogGroup: !Ref ReminderLogGroup, LogFormat: Text }
+      Events:
+        Every15Minutes:
+          Type: ScheduleV2 # EventBridge Scheduler: 14M invocations/month free
+          Properties:
+            ScheduleExpression: rate(15 minutes)
+            RetryPolicy: { MaximumRetryAttempts: 0 }
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource:
+                - !GetAtt ClinicTable.Arn
+                - !Sub ${ClinicTable.Arn}/index/GSI1
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref NotifyTopic
+
+  # ---------------- Monitoring (8 of the 10 free alarms) ----------------
+  AppServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-server-errors
+      AlarmDescription: 5 or more unhandled app errors in 5 minutes
+      Namespace: ClinicBooking
+      MetricName: ServerErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
+  AppLambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-app-lambda-errors
+      AlarmDescription: App function crashed (invocation errors)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref AppFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  ReminderErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-reminder-errors
+      AlarmDescription: Reminder job failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ReminderFunction }]
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  AppThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-app-throttles
+      AlarmDescription: Lambda is throttling requests (concurrency limit reached)
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref AppFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  TableReadThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-ddb-read-throttle
+      AlarmDescription: DynamoDB reads exceeded provisioned (free) capacity
+      Namespace: AWS/DynamoDB
+      MetricName: ReadThrottleEvents
+      Dimensions: [{ Name: TableName, Value: !Ref ClinicTable }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  TableWriteThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-ddb-write-throttle
+      AlarmDescription: DynamoDB writes exceeded provisioned (free) capacity
+      Namespace: AWS/DynamoDB
+      MetricName: WriteThrottleEvents
+      Dimensions: [{ Name: TableName, Value: !Ref ClinicTable }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  Forbidden403Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-access-denied-spike
+      AlarmDescription: 10+ access-denied (403) responses in 5 minutes, possible probing
+      Namespace: ClinicBooking
+      MetricName: Forbidden403
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  LoginFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-login-failures
+      AlarmDescription: 20+ failed logins in 5 minutes, possible brute force
+      Namespace: ClinicBooking
+      MetricName: LoginFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 20
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  # ---------------- Dashboard (1 of the 3 free) ----------------
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub ${AWS::StackName}-dashboard
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {"type":"metric","x":0,"y":0,"width":12,"height":6,"properties":{"title":"App requests, errors, throttles","region":"${AWS::Region}","stat":"Sum","period":60,
+              "metrics":[["AWS/Lambda","Invocations","FunctionName","${AppFunction}"],[".","Errors",".","."],[".","Throttles",".","."],["ClinicBooking","ServerErrors"]]}},
+            {"type":"metric","x":12,"y":0,"width":12,"height":6,"properties":{"title":"App latency (ms)","region":"${AWS::Region}","period":60,
+              "metrics":[["AWS/Lambda","Duration","FunctionName","${AppFunction}",{"stat":"Average"}],["...",{"stat":"p95"}],["...",{"stat":"Maximum"}]]}},
+            {"type":"metric","x":0,"y":6,"width":12,"height":6,"properties":{"title":"Concurrent executions","region":"${AWS::Region}","stat":"Maximum","period":60,
+              "metrics":[["AWS/Lambda","ConcurrentExecutions","FunctionName","${AppFunction}"]]}},
+            {"type":"metric","x":12,"y":6,"width":12,"height":6,"properties":{"title":"Business and security events","region":"${AWS::Region}","stat":"Sum","period":300,
+              "metrics":[["ClinicBooking","BookingsCreated"],[".","NotificationsSent"],[".","LoginFailures"],[".","Forbidden403"]]}},
+            {"type":"metric","x":0,"y":12,"width":12,"height":6,"properties":{"title":"DynamoDB capacity used vs free limit","region":"${AWS::Region}","stat":"Sum","period":60,
+              "metrics":[["AWS/DynamoDB","ConsumedReadCapacityUnits","TableName","${ClinicTable}"],[".","ConsumedWriteCapacityUnits",".","."],[".","ReadThrottleEvents",".","."],[".","WriteThrottleEvents",".","."]]}},
+            {"type":"metric","x":12,"y":12,"width":12,"height":6,"properties":{"title":"Reminder job","region":"${AWS::Region}","stat":"Sum","period":900,
+              "metrics":[["AWS/Lambda","Invocations","FunctionName","${ReminderFunction}"],[".","Errors",".","."]]}},
+            {"type":"alarm","x":0,"y":18,"width":24,"height":4,"properties":{"title":"Alarms","alarms":[
+              "${AppServerErrorsAlarm.Arn}","${AppLambdaErrorsAlarm.Arn}","${ReminderErrorsAlarm.Arn}","${AppThrottlesAlarm.Arn}",
+              "${TableReadThrottleAlarm.Arn}","${TableWriteThrottleAlarm.Arn}","${Forbidden403Alarm.Arn}","${LoginFailuresAlarm.Arn}"]}}
+          ]
+        }
+
+Outputs:
+  AppUrl:
+    Description: Public HTTPS URL of the app (Lambda Function URL)
+    Value: !GetAtt AppFunctionUrl.FunctionUrl
+  TableName:
+    Value: !Ref ClinicTable
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  DashboardUrl:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/${AWS::StackName}-dashboard
