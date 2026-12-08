@@ -1,3 +1,4 @@
+import { buildExportPdf } from '../lib/pdf';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -216,7 +217,7 @@ patientRoutes.get('/privacy', requirePermission('records.view_own'), (c) =>
       <PageHead title="Your data" sub="Download everything we hold about you, or ask us to delete your account." />
       <p>Consent version {c.get('user')!.profile.consentVersion ?? 'n/a'} given on {c.get('user')!.profile.consentAt ? formatLocal(c.get('user')!.profile.consentAt!) : 'n/a'}. <a href="/privacy-notice">Read the notice</a>.</p>
       <div class="d-flex flex-wrap gap-2 panel">
-        <a class="btn btn-outline-primary" href="/privacy/export">Download my data (JSON)</a>
+        <a class="btn btn-outline-primary" href="/privacy/export">Download my data (PDF)</a>
         <form method="post" action="/privacy/delete-request">
           <button class="btn btn-outline-danger" type="submit">Request deletion of my account</button>
         </form>
@@ -230,8 +231,12 @@ patientRoutes.get('/privacy/export', requirePermission('records.view_own'), asyn
   const data = await exportUserData(u.sub);
   await addDataSubjectRequest(u.sub, 'export', 'self-service export');
   await audit(u.sub, 'privacy.export', u.sub);
-  c.header('Content-Disposition', 'attachment; filename="my-clinic-data.json"');
-  return c.json(data);
+  const pdf = await buildExportPdf(data);
+  return c.body(pdf as any, 200, {
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': 'attachment; filename="my-clinic-data.pdf"',
+    'Cache-Control': 'no-store',
+  });
 });
 
 patientRoutes.post('/privacy/delete-request', requirePermission('records.view_own'), async (c) => {

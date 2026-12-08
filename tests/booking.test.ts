@@ -93,11 +93,15 @@ test('reminder job sends exactly one reminder per appointment', async () => {
   assert.equal(second.sent, 0);
 });
 
-test('patient can export their data as JSON', async () => {
+test('patient can export their data as a PDF', async () => {
   const a = await login('patient1@clinic.example');
   const res = await get('/privacy/export', a.cookie);
   assert.equal(res.status, 200);
-  const data = await res.json();
-  assert.equal(data.profile.email, 'patient1@clinic.example');
-  assert.ok(Array.isArray(data.appointments));
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  assert.match(res.headers.get('content-disposition') ?? '', /my-clinic-data\.pdf/);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assert.equal(new TextDecoder().decode(bytes.slice(0, 5)), '%PDF-');
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.load(bytes);
+  assert.ok(doc.getPageCount() >= 1);
 });
